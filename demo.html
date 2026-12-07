@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ViceTask // Spatial Quest & To-Do HUD</title>
+   
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+   
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Google Fonts: Pricedown-inspired display + clean geometric sans/mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- FontAwesome for clean HUD icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        display: ['"Chakra Petch"', 'sans-serif'],
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        vice: {
+                            bg: '#0a0b10',
+                            panel: 'rgba(13, 15, 24, 0.88)',
+                            pink: '#ff2a85',
+                            cyan: '#00f0ff',
+                            amber: '#ffb800',
+                            purple: '#9d4edd',
+                            green: '#00ff88',
+                            red: '#ff3b3b'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0a0b10;
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Map container fills viewport */
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: #0a0b10;
+        }
+
+        /* Subtle Vice City color grading on CartoDB Dark Matter tiles */
+        .leaflet-tile-pane {
+            filter: contrast(1.12) saturate(1.25) hue-rotate(-8deg) brightness(0.92);
+        }
+
+        /* Hide default Leaflet attribution clutter or make it sleek */
+        .leaflet-control-attribution {
+            background: rgba(10, 11, 16, 0.75) !important;
+            color: #64748b !important;
+            font-size: 10px !important;
+            border-top-left-radius: 6px;
+        }
+        .leaflet-control-attribution a {
+            color: #94a3b8 !important;
+        }
+        .leaflet-control-zoom {
+            display: none !important;
+        }
+
+        /* Glassmorphic GTA HUD panels */
+        .hud-panel {
+            background: rgba(12, 14, 22, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+        }
+
+        .hud-border-pink {
+            border-color: rgba(255, 42, 133, 0.45);
+            box-shadow: 0 0 20px rgba(255, 42, 133, 0.18);
+        }
+
+        .hud-border-cyan {
+            border-color: rgba(0, 240, 255, 0.45);
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.18);
+        }
+
+        /* Custom GTA Radar Markers */
+        .gta-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 700;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+        }
+        .gta-marker:hover {
+            transform: scale(1.22);
+            z-index: 9999 !important;
+        }
+
+        .marker-story {
+            width: 38px;
+            height: 38px;
+            background: #ff2a85;
+            color: #ffffff;
+            border: 3px solid #ffffff;
+            font-size: 18px;
+            box-shadow: 0 0 18px #ff2a85, inset 0 0 6px rgba(0,0,0,0.4);
+        }
+
+        .marker-side {
+            width: 34px;
+            height: 34px;
+            background: #00f0ff;
+            color: #071018;
+            border: 2.5px solid #ffffff;
+            font-size: 17px;
+            box-shadow: 0 0 15px #00f0ff;
+        }
+
+        .marker-timed {
+            width: 36px;
+            height: 36px;
+            background: #ffb800;
+            color: #0a0b10;
+            border: 2.5px solid #ffffff;
+            font-size: 15px;
+            box-shadow: 0 0 16px #ffb800;
+            animation: pulse-amber 1.8s infinite;
+        }
+
+        .marker-safehouse {
+            width: 34px;
+            height: 34px;
+            background: #00ff88;
+            color: #061810;
+            border: 2.5px solid #ffffff;
+            font-size: 14px;
+            box-shadow: 0 0 14px #00ff88;
+        }
+
+        /* Player Arrow Marker */
+        .player-marker {
+            width: 38px;
+            height: 38px;
+            background: #ffffff;
+            color: #0a0b10;
+            border: 3px solid #ff2a85;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 0 6px rgba(255, 42, 133, 0.28), 0 4px 12px rgba(0,0,0,0.8);
+            cursor: grab;
+        }
+        .player-marker:active {
+            cursor: grabbing;
+        }
+
+        @keyframes pulse-amber {
+            0% { box-shadow: 0 0 0 0 rgba(255, 184, 0, 0.75); }
+            70% { box-shadow: 0 0 0 14px rgba(255, 184, 0, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 184, 0, 0); }
+        }
+
+        /* Animated GPS Route Line */
+        .gps-route-glow {
+            filter: drop-shadow(0 0 6px rgba(255, 42, 133, 0.85));
+            animation: dash-flow 1.2s linear infinite;
+        }
+
+        @keyframes dash-flow {
+            to {
+                stroke-dashoffset: -24;
+            }
+        }
+
+        /* Mission Passed Overlay Animation */
+        @keyframes mission-pop {
+            0% { transform: scale(0.75) translateY(15px); opacity: 0; }
+            60% { transform: scale(1.04) translateY(0); opacity: 1; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .animate-mission-passed {
+            animation: mission-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Custom Scrollbar for drawers */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.04);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 42, 133, 0.5);
+            border-radius: 9999px;
+        }
+
+        /* Crosshair cursor when picking location on map */
+        .picking-mode #map {
+            cursor: crosshair !important;
+        }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- FULLSCREEN INTERACTIVE MAP -->
+    <div id="map"></div>
+
+    <!-- TOP-LEFT HUD: ACTIVE OBJECTIVE TRACKER -->
+    <div class="fixed top-4 left-4 z-[1000] max-w-sm w-[calc(100vw-2rem)] sm:w-96 pointer-events-auto">
+        <div id="active-objective-card" class="hud-panel hud-border-pink rounded-xl p-3.5 transition-all duration-300">
+            <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex items-center gap-2">
+                    <span id="obj-badge" class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-vice-pink text-white font-display">
+                        MAIN STORY
+                    </span>
+                    <span id="obj-distance" class="text-xs font-mono text-vice-cyan font-bold">
+                        -- km
+                    </span>
+                </div>
+                <button onclick="clearWaypoint()" title="Clear Waypoint" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+           
+            <h2 id="obj-title" class="font-display font-bold text-lg leading-tight text-white truncate">
+                Select a Quest Marker
+            </h2>
+            <p id="obj-subtitle" class="text-xs text-slate-300 mt-0.5 line-clamp-1">
+                Tap any icon on the radar to set a GPS waypoint.
+            </p>
+
+            <!-- Action Buttons when a waypoint is active -->
+            <div id="obj-actions" class="hidden mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
+                <button onclick="openSelectedBriefing()" class="flex-1 py-1.5 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-list-check text-vice-cyan"></i> Briefing
+                </button>
+                <button onclick="completeActiveQuest()" class="flex-1 py-1.5 px-3 rounded-lg bg-gradient-to-r from-vice-pink to-purple-600 hover:opacity-90 text-xs font-bold text-white shadow-lg shadow-vice-pink/25 transition flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-check"></i> Complete
+                </button>
+            </div>
+        </div>
+
+        <!-- "ON YOUR WAY" ROUTE DETOUR ALERT BANNER -->
+        <div id="on-way-banner" class="hidden mt-2.5 hud-panel hud-border-cyan rounded-xl p-3 animate-pulse">
+            <div class="flex items-start gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-vice-cyan/20 border border-vice-cyan flex items-center justify-center text-vice-cyan shrink-0 mt-0.5">
+                    <i class="fa-solid fa-route text-xs"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-vice-cyan font-display">
+                        ON YOUR WAY // DETOUR DETECTED
+                    </div>
+                    <p id="on-way-text" class="text-xs text-slate-200 mt-0.5 leading-snug">
+                        Side quest nearby your current GPS route!
+                    </p>
+                    <div class="mt-2 flex gap-2">
+                        <button id="on-way-inspect-btn" class="text-[11px] font-bold px-2.5 py-1 rounded bg-vice-cyan text-slate-950 hover:bg-cyan-300 transition">
+                            View Side Quest
+                        </button>
+                        <button onclick="dismissOnWay()" class="text-[11px] text-slate-400 hover:text-white px-2 py-1">
+                            Ignore
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOP-RIGHT HUD: PLAYER STATS, CLOCK & BURNER PHONE -->
+    <div class="fixed top-4 right-4 z-[1000] flex flex-col items-end gap-2.5 pointer-events-auto">
+        <!-- GTA Cash / Respect / Time Bar -->
+        <div class="hud-panel rounded-xl px-4 py-2.5 flex items-center gap-4">
+            <!-- Level & Respect Bar -->
+            <div class="hidden sm:block">
+                <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider mb-1">
+                    <span class="text-vice-cyan font-bold">LVL <span id="hud-level">4</span> HUSTLER</span>
+                    <span class="text-slate-400"><span id="hud-xp">420</span>/600 XP</span>
+                </div>
+                <div class="w-28 h-2 bg-slate-800 rounded-full overflow-hidden border border-white/10">
+                    <div id="hud-xp-bar" class="h-full bg-gradient-to-r from-vice-cyan to-vice-pink transition-all duration-500" style="width: 70%;"></div>
+                </div>
+            </div>
+
+            <!-- GTA Cash / Productivity Score -->
+            <div class="text-right">
+                <div id="hud-cash" class="font-display font-bold text-xl tracking-wide text-vice-green leading-none">
+                    $1,450
+                </div>
+                <div id="hud-clock" class="font-mono text-[11px] text-slate-300 mt-1">
+                    SUN 00:41
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick Action Buttons: New Quest & Burner Phone -->
+        <div class="flex items-center gap-2">
+            <button onclick="toggleBurnerPhone()" class="hud-panel hover:border-vice-cyan/60 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-white transition relative group">
+                <i class="fa-solid fa-mobile-screen-button text-vice-cyan text-sm group-hover:scale-110 transition"></i>
+                <span class="hidden sm:inline font-display tracking-wide">BURNER PHONE</span>
+                <span id="phone-badge" class="px-1.5 py-0.2 bg-vice-pink text-white text-[10px] font-mono rounded-full">
+                    3
+                </span>
+            </button>
+
+            <button onclick="openNewQuestModal()" class="rounded-xl px-4 py-2.5 bg-gradient-to-r from-vice-pink to-purple-600 hover:brightness-110 text-xs font-bold text-white shadow-lg shadow-vice-pink/30 flex items-center gap-2 transition">
+                <i class="fa-solid fa-plus"></i>
+                <span class="font-display tracking-wide">NEW QUEST</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- BOTTOM-LEFT HUD: RADAR FILTER LEGEND & SIMULATION CONTROLS -->
+    <div class="fixed bottom-4 left-4 z-[1000] flex flex-col gap-2 max-w-[calc(100vw-2rem)] pointer-events-auto">
+        <!-- Player Simulation Helper Pill -->
+        <div class="hud-panel rounded-xl px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+            <span class="flex items-center gap-1.5 text-slate-300 font-medium">
+                <span class="w-2.5 h-2.5 rounded-full bg-white border-2 border-vice-pink inline-block"></span>
+                Drag player icon or:
+            </span>
+            <button id="move-mode-btn" onclick="toggleMovePlayerMode()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-vice-cyan transition">
+                <i class="fa-solid fa-person-walking mr-1"></i> Click Map to Teleport
+            </button>
+            <button onclick="centerOnPlayer()" class="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-[11px] text-slate-300 transition" title="Center Camera on Player">
+                <i class="fa-solid fa-crosshairs"></i>
+            </button>
+        </div>
+
+        <!-- Radar Legend & Category Filter Pills -->
+        <div class="hud-panel rounded-xl p-2 flex flex-wrap items-center gap-1.5">
+            <button onclick="setFilter('all')" data-filter="all" class="filter-btn active px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white/15 text-white transition">
+                ALL
+            </button>
+            <button onclick="setFilter('main_story')" data-filter="main_story" class="filter-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-white/10 flex items-center gap-1.5 transition">
+                <span class="w-2.5 h-2.5 rounded-full bg-vice-pink inline-block"></span> Story
+            </button>
+            <button onclick="setFilter('side_quest')" data-filter="side_quest" class="filter-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-white/10 flex items-center gap-1.5 transition">
+                <span class="w-2.5 h-2.5 rounded-full bg-vice-cyan inline-block"></span> Side Quests
+            </button>
+            <button onclick="setFilter('timed_event')" data-filter="timed_event" class="filter-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-white/10 flex items-center gap-1.5 transition">
+                <span class="w-2.5 h-2.5 rounded-full bg-vice-amber inline-block"></span> Timed
+            </button>
+            <button onclick="setFilter('safehouse')" data-filter="safehouse" class="filter-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-white/10 flex items-center gap-1.5 transition">
+                <span class="w-2.5 h-2.5 rounded-full bg-vice-green inline-block"></span> Safe Houses
+            </button>
+        </div>
+    </div>
+
+    <!-- BOTTOM-RIGHT: QUEST BRIEFING DRAWER (Opens when clicking a marker) -->
+    <div id="briefing-drawer" class="hidden fixed bottom-4 right-4 z-[1001] w-[calc(100vw-2rem)] sm:w-96 hud-panel rounded-2xl p-4 border border-white/15 shadow-2xl transition-all">
+        <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div id="briefing-icon" class="w-11 h-11 rounded-full flex items-center justify-center font-display font-bold text-lg shrink-0 border-2 border-white">
+                    M
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span id="briefing-type" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-vice-pink/20 text-vice-pink font-display">
+                            MAIN STORY // CH. 1
+                        </span>
+                        <span id="briefing-reward" class="text-xs font-mono text-vice-green font-bold">
+                            +$250
+                        </span>
+                    </div>
+                    <h3 id="briefing-title" class="font-display font-bold text-lg text-white mt-0.5 leading-snug">
+                        Mission Title
+                    </h3>
+                </div>
+            </div>
+            <button onclick="closeBriefing()" class="text-slate-400 hover:text-white p-1">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="mt-3 flex items-center gap-2 text-xs text-slate-300 bg-white/5 px-3 py-2 rounded-lg">
+            <i class="fa-solid fa-location-dot text-vice-pink"></i>
+            <span id="briefing-location" class="truncate flex-1">Location Name</span>
+            <span id="briefing-dist" class="font-mono text-vice-cyan font-bold">1.2 km</span>
+        </div>
+
+        <p id="briefing-notes" class="text-xs text-slate-300 mt-3 leading-relaxed">
+            Mission instructions and details appear here.
+        </p>
+
+        <!-- Interactive Sub-Checklist -->
+        <div id="briefing-checklist-wrap" class="mt-3">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                OBJECTIVE CHECKLIST
+            </div>
+            <div id="briefing-checklist" class="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                <!-- Populated via JS -->
+            </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-white/10 flex items-center gap-2">
+            <button onclick="setWaypointToBriefingQuest()" class="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-diamond-turn-right text-vice-cyan"></i> Set Waypoint
+            </button>
+            <button id="briefing-complete-btn" onclick="completeBriefingQuest()" class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-vice-pink to-purple-600 hover:brightness-110 text-xs font-bold text-white shadow-lg shadow-vice-pink/25 transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-flag-checkered"></i> Pass Mission
+            </button>
+        </div>
+    </div>
+
+    <!-- BURNER PHONE DRAWER (For non-location "Anywhere" tasks) -->
+    <div id="burner-phone-drawer" class="hidden fixed top-20 right-4 z-[1002] w-[calc(100vw-2rem)] sm:w-80 hud-panel hud-border-cyan rounded-2xl p-4 shadow-2xl">
+        <div class="flex items-center justify-between pb-3 border-b border-white/10">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-mobile-screen-button text-vice-cyan"></i>
+                <h3 class="font-display font-bold text-base tracking-wide text-white">BURNER PHONE</h3>
+            </div>
+            <button onclick="toggleBurnerPhone()" class="text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2">
+            Remote tasks, calls & online errands that don't require traveling to a map pin.
+        </p>
+
+        <div id="phone-task-list" class="mt-3 space-y-2 max-h-64 overflow-y-auto pr-1">
+            <!-- Populated via JS -->
+        </div>
+
+        <!-- Quick add remote task -->
+        <form onsubmit="addQuickPhoneTask(event)" class="mt-3 pt-3 border-t border-white/10 flex gap-2">
+            <input id="quick-phone-input" type="text" placeholder="Add call or online task..." class="flex-1 bg-slate-900/90 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-vice-cyan">
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-vice-cyan text-slate-950 font-bold text-xs hover:bg-cyan-300 transition">
+                +
+            </button>
+        </form>
+    </div>
+
+    <!-- NEW QUEST MODAL -->
+    <div id="new-quest-modal" class="hidden fixed inset-0 z-[2000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="hud-panel hud-border-pink rounded-2xl w-full max-w-md p-5 shadow-2xl">
+            <div class="flex items-center justify-between pb-3 border-b border-white/10">
+                <h3 class="font-display font-bold text-xl text-white tracking-wide">
+                    <i class="fa-solid fa-plus-circle text-vice-pink mr-1.5"></i> CREATE NEW QUEST
+                </h3>
+                <button onclick="closeNewQuestModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="new-quest-form" onsubmit="handleCreateQuest(event)" class="mt-4 space-y-3.5">
+                <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Quest / Task Title</label>
+                    <input id="nq-title" required type="text" placeholder="e.g., Pick up gym gear or Pitch client" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-vice-pink">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Quest Category</label>
+                        <select id="nq-type" onchange="toggleCampaignSelect()" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-vice-pink">
+                            <option value="side_quest">Side Quest (?)</option>
+                            <option value="main_story">Main Story (Letter)</option>
+                            <option value="timed_event">Timed Event (!)</option>
+                            <option value="safehouse">Safe House Routine</option>
+                            <option value="phone">Burner Phone (No Pin)</option>
+                        </select>
+                    </div>
+
+                    <div id="nq-campaign-wrap" class="hidden">
+                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Story Arc</label>
+                        <select id="nq-campaign" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-vice-pink">
+                            <option value="new">+ New Story Arc</option>
+                            <option value="camp_move">Apartment Move (M)</option>
+                            <option value="camp_startup">Startup Launch (S)</option>
+                        </select>
+                    </div>
+
+                    <div id="nq-reward-wrap">
+                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">XP / Cash Reward</label>
+                        <select id="nq-reward" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-vice-pink">
+                            <option value="150">$150 / +100 XP (Quick)</option>
+                            <option value="300" selected>$300 / +200 XP (Standard)</option>
+                            <option value="600">$600 / +400 XP (Major)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="nq-location-section">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Map Coordinates / Neighborhood</label>
+                    <div class="flex gap-2">
+                        <input id="nq-place" type="text" placeholder="e.g., MM Alam Road, Gulberg" class="flex-1 bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-vice-cyan">
+                        <button type="button" onclick="startPickLocationOnMap()" class="px-3 py-2 rounded-xl bg-vice-cyan/20 border border-vice-cyan text-vice-cyan hover:bg-vice-cyan hover:text-slate-950 text-xs font-bold transition flex items-center gap-1.5 shrink-0">
+                            <i class="fa-solid fa-map-pin"></i> Pick on Map
+                        </button>
+                    </div>
+                    <div id="nq-coords-display" class="text-[11px] font-mono text-slate-400 mt-1">
+                        Pin set near current map center (click "Pick on Map" to choose exact spot).
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Mission Briefing & Checklist (Comma separated)</label>
+                    <textarea id="nq-notes" rows="2" placeholder="e.g., Bring ID card, Ask for receipt, Grab coffee" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-vice-pink"></textarea>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeNewQuestModal()" class="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-gradient-to-r from-vice-pink to-purple-600 hover:brightness-110 text-xs font-bold text-white shadow-lg shadow-vice-pink/30">
+                        Drop Quest Pin
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- PICK LOCATION FLOATING BANNER -->
+    <div id="pick-location-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-[2000] hud-panel hud-border-cyan rounded-full px-5 py-2.5 flex items-center gap-3 shadow-2xl">
+        <span class="w-2.5 h-2.5 rounded-full bg-vice-cyan animate-ping"></span>
+        <span class="text-xs font-bold text-white font-display tracking-wide">CLICK ANYWHERE ON THE MAP TO PLACE QUEST PIN</span>
+        <button onclick="cancelPickLocation()" class="text-xs text-slate-400 hover:text-white underline">Cancel</button>
+    </div>
+
+    <!-- GTA "MISSION PASSED!" CELEBRATION OVERLAY -->
+    <div id="mission-passed-overlay" class="hidden fixed inset-0 z-[3000] pointer-events-none flex items-center justify-center p-4">
+        <div class="animate-mission-passed text-center bg-slate-950/85 backdrop-blur-md border-y-2 border-vice-amber px-10 py-6 rounded-2xl shadow-2xl">
+            <div class="font-display font-bold italic text-4xl sm:text-5xl tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-vice-amber via-yellow-200 to-vice-pink drop-shadow">
+                MISSION PASSED!
+            </div>
+            <div id="mp-quest-name" class="text-sm font-semibold text-white mt-1">
+                Quest Completed
+            </div>
+            <div class="mt-3 flex items-center justify-center gap-4 font-mono text-sm font-bold">
+                <span id="mp-cash" class="text-vice-green">+$300</span>
+                <span class="text-slate-600">|</span>
+                <span id="mp-xp" class="text-vice-cyan">+200 RESPECT</span>
+            </div>
+            <div id="mp-unlock-msg" class="hidden mt-3 px-3 py-1 rounded-full bg-vice-pink/20 border border-vice-pink text-vice-pink text-xs font-bold">
+                <i class="fa-solid fa-lock-open mr-1"></i> NEXT STORY CHAPTER UNLOCKED ON MAP!
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="hud-toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[2500] hud-panel rounded-full px-4 py-2 text-xs font-semibold text-white border border-vice-cyan/50 shadow-xl transition-all">
+        Notification text
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. STATE & STARTER QUEST DATA (Centered around Lahore Urban Core)
+        // =========================================================================
+        const DEFAULT_CENTER = [31.5150, 74.3480]; // Gulberg / Main Boulevard area, Lahore
+
+        let state = {
+            playerPos: [31.5120, 74.3440],
+            cash: 1450,
+            xp: 420,
+            level: 4,
+            xpToNext: 600,
+            activeFilter: 'all',
+            activeWaypointId: null,
+            selectedBriefingId: null,
+            movePlayerMode: false,
+            pickingLocationMode: false,
+            pickedCoords: null,
+            dismissedOnWayId: null,
+
+            // Pre-loaded GTA-style Productivity Quests
+            quests: [
+                // --- CAMPAIGN 1: APARTMENT MOVE (Sequential Story Arc 'M') ---
+                {
+                    id: 'q_move_1',
+                    campaignId: 'camp_move',
+                    step: 1,
+                    title: 'Sign New Apartment Lease',
+                    type: 'main_story',
+                    letter: 'M',
+                    place: 'MM Alam Road Property Office',
+                    coords: [31.5165, 74.3515],
+                    rewardCash: 450,
+                    rewardXp: 250,
+                    status: 'available', // available | locked | completed
+                    unlocksId: 'q_move_2',
+                    notes: 'Meet agent to finalize the rental agreement and collect the security gate pass.',
+                    checklist: [
+                        { text: 'Bring CNIC copies & cheque book', done: true },
+                        { text: 'Verify utility meter readings', done: false },
+                        { text: 'Collect main gate RFID tag', done: false }
+                    ]
+                },
+                {
+                    id: 'q_move_2',
+                    campaignId: 'camp_move',
+                    step: 2,
+                    title: 'Pick Up Fiber Router & Moving Boxes',
+                    type: 'main_story',
+                    letter: 'M',
+                    place: 'Liberty Market Tech Plaza',
+                    coords: [31.5105, 74.3412],
+                    rewardCash: 500,
+                    rewardXp: 300,
+                    status: 'locked', // Unlocks automatically when Step 1 is passed!
+                    unlocksId: null,
+                    notes: 'Chapter 2 unlocked! Grab heavy-duty packing boxes and the dual-band router for the new place.',
+                    checklist: [
+                        { text: 'Collect StormFiber/PTCL router kit', done: false },
+                        { text: 'Buy 5 large packing cartons & tape', done: false }
+                    ]
+                },
+
+                // --- CAMPAIGN 2: STARTUP LAUNCH (Sequential Story Arc 'S') ---
+                {
+                    id: 'q_startup_1',
+                    campaignId: 'camp_startup',
+                    step: 1,
+                    title: 'Pitch Deck Coffee with Co-Founder',
+                    type: 'main_story',
+                    letter: 'S',
+                    place: 'Third Culture Coffee, Gulberg',
+                    coords: [31.5225, 74.3540],
+                    rewardCash: 400,
+                    rewardXp: 220,
+                    status: 'available',
+                    unlocksId: 'q_startup_2',
+                    notes: 'Review the MVP roadmap and finalize the Q1 product demo slides.',
+                    checklist: [
+                        { text: 'Export latest Figma prototype', done: true },
+                        { text: 'Finalize pricing tier slide', done: false }
+                    ]
+                },
+                {
+                    id: 'q_startup_2',
+                    campaignId: 'camp_startup',
+                    step: 2,
+                    title: 'Register Company Bank Account',
+                    type: 'main_story',
+                    letter: 'S',
+                    place: 'Main Boulevard Corporate Branch',
+                    coords: [31.5260, 74.3465],
+                    rewardCash: 750,
+                    rewardXp: 400,
+                    status: 'locked',
+                    unlocksId: null,
+                    notes: 'Chapter 2 unlocked! Submit incorporation docs to open the business account.',
+                    checklist: [
+                        { text: 'Submit SECP certificate', done: false },
+                        { text: 'Activate corporate debit card', done: false }
+                    ]
+                },
+
+                // --- SIDE QUESTS ("Strangers & Freaks" / Errands '?') ---
+                {
+                    id: 'q_side_1',
+                    title: 'Restock Groceries & Espresso Beans',
+                    type: 'side_quest',
+                    letter: '?',
+                    place: 'Al-Fatah Supermarket, Hussain Chowk',
+                    coords: [31.5142, 74.3478], // Right along the path between Player and MM Alam Road!
+                    rewardCash: 200,
+                    rewardXp: 120,
+                    status: 'available',
+                    notes: 'Quick errand right along Main Boulevard. Grab essentials for the week.',
+                    checklist: [
+                        { text: 'Oat milk & dark roast beans', done: false },
+                        { text: 'Fresh fruit & sparkling water', done: false }
+                    ]
+                },
+                {
+                    id: 'q_side_2',
+                    title: 'Drop Off Suit at Dry Cleaners',
+                    type: 'side_quest',
+                    letter: '?',
+                    place: 'Mini Market Express Cleaners',
+                    coords: [31.5192, 74.3495],
+                    rewardCash: 150,
+                    rewardXp: 100,
+                    status: 'available',
+                    notes: 'Drop off blazer before Friday evening event.',
+                    checklist: [
+                        { text: 'Check pockets before handover', done: true },
+                        { text: 'Save claim ticket photo', done: false }
+                    ]
+                },
+
+                // --- TIMED EVENTS ('!') ---
+                {
+                    id: 'q_timed_1',
+                    title: 'Courier Parcel Dispatch (Closes 6 PM)',
+                    type: 'timed_event',
+                    letter: '!',
+                    place: 'TCS Express Center, Kalma Chowk',
+                    coords: [31.5038, 74.3325],
+                    rewardCash: 350,
+                    rewardXp: 200,
+                    status: 'available',
+                    notes: 'Time-sensitive dispatch! Must hand over signed contract envelope before cutoff.',
+                    checklist: [
+                        { text: 'Seal priority envelope', done: true },
+                        { text: 'Get tracking barcode SMS', done: false }
+                    ]
+                },
+
+                // --- SAFE HOUSES (Recurring Routines) ---
+                {
+                    id: 'q_safe_1',
+                    title: 'Safe House: Iron Box Gym',
+                    type: 'safehouse',
+                    letter: 'H',
+                    place: 'Gaddafi Stadium Fitness Wing',
+                    coords: [31.5130, 74.3335],
+                    rewardCash: 250,
+                    rewardXp: 180,
+                    status: 'available',
+                    notes: 'Daily strength & cardio routine. Entering zone triggers workout checklist.',
+                    checklist: [
+                        { text: '45 mins Upper Body Hypertrophy', done: false },
+                        { text: '15 mins incline treadmill', done: false },
+                        { text: 'Log protein intake', done: false }
+                    ]
+                }
+            ],
+
+            // Remote "Burner Phone" tasks (no physical map location)
+            phoneTasks: [
+                { id: 'pt_1', text: 'Call internet provider to schedule installation', done: false, reward: 100 },
+                { id: 'pt_2', text: 'Pay electricity bill via banking app', done: false, reward: 120 },
+                { id: 'pt_3', text: 'RSVP to Saturday rooftop dinner', done: true, reward: 80 }
+            ]
+        };
+
+        // =========================================================================
+        // 2. INITIALIZE LEAFLET MAP & LAYERS
+        // =========================================================================
+        const map = L.map('map', {
+            center: DEFAULT_CENTER,
+            zoom: 15,
+            zoomControl: false
+        });
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(map);
+
+        let questMarkersLayer = L.layerGroup().addTo(map);
+        let routeLayer = L.layerGroup().addTo(map);
+        let playerMarker = null;
+
+        // Create draggable Player Marker
+        function initPlayerMarker() {
+            const playerIcon = L.divIcon({
+                className: '',
+                html: `<div class="player-marker" title="Drag me to move around town!"><i class="fa-solid fa-location-arrow text-sm"></i></div>`,
+                iconSize: [38, 38],
+                iconAnchor: [19, 19]
+            });
+
+            playerMarker = L.marker(state.playerPos, {
+                icon: playerIcon,
+                draggable: true,
+                zIndexOffset: 1000
+            }).addTo(map);
+
+            playerMarker.on('drag', (e) => {
+                const latlng = e.target.getLatLng();
+                state.playerPos = [latlng.lat, latlng.lng];
+                updateWaypointAndProximity();
+            });
+
+            playerMarker.on('dragend', () => {
+                checkProximityArrival();
+            });
+        }
+
+        // Handle map clicks (for teleporting player or picking new quest location)
+        map.on('click', (e) => {
+            if (state.pickingLocationMode) {
+                state.pickedCoords = [e.latlng.lat, e.latlng.lng];
+                document.getElementById('nq-coords-display').innerHTML =
+                    `<span class="text-vice-cyan font-bold">Pinned:</span> ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+                cancelPickLocation(true);
+                return;
+            }
+
+            if (state.movePlayerMode) {
+                state.playerPos = [e.latlng.lat, e.latlng.lng];
+                playerMarker.setLatLng(state.playerPos);
+                updateWaypointAndProximity();
+                checkProximityArrival();
+                toggleMovePlayerMode(false);
+                showToast('Player moved to new coordinates.');
+            }
+        });
+
+        // =========================================================================
+        // 3. RENDER QUEST MARKERS & GPS ROUTE
+        // =========================================================================
+        function renderMarkers() {
+            questMarkersLayer.clearLayers();
+
+            state.quests.forEach(quest => {
+                // Only render unlocked, non-completed quests
+                if (quest.status !== 'available') return;
+
+                // Apply HUD category filter
+                if (state.activeFilter !== 'all' && quest.type !== state.activeFilter) return;
+
+                let markerClass = 'marker-side';
+                let iconHtml = quest.letter || '?';
+
+                if (quest.type === 'main_story') {
+                    markerClass = 'marker-story';
+                } else if (quest.type === 'timed_event') {
+                    markerClass = 'marker-timed';
+                    iconHtml = '<i class="fa-solid fa-bolt"></i>';
+                } else if (quest.type === 'safehouse') {
+                    markerClass = 'marker-safehouse';
+                    iconHtml = '<i class="fa-solid fa-house"></i>';
+                }
+
+                const customIcon = L.divIcon({
+                    className: '',
+                    html: `<div class="gta-marker ${markerClass}">${iconHtml}</div>`,
+                    iconSize: [38, 38],
+                    iconAnchor: [19, 19]
+                });
+
+                const marker = L.marker(quest.coords, { icon: customIcon });
+                marker.on('click', () => {
+                    selectQuest(quest.id);
+                });
+
+                marker.addTo(questMarkersLayer);
+            });
+        }
+
+        // Calculate Haversine distance in kilometers
+        function getDistanceKm(coord1, coord2) {
+            const R = 6371;
+            const dLat = (coord2[0] - coord1[0]) * Math.PI / 180;
+            const dLon = (coord2[1] - coord1[1]) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(coord1[0] * Math.PI / 180) * Math.cos(coord2[0] * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // Generate an urban L-shaped street-style waypoint path between two points
+        function buildUrbanRoutePoints(start, end) {
+            const midPoint = [start[0], end[1]];
+            return [start, midPoint, end];
+        }
+
+        // Point-to-segment distance helper (for "On Your Way" detour detection)
+        function pointToSegmentDistKm(p, v, w) {
+            const l2 = Math.pow(v[0] - w[0], 2) + Math.pow(v[1] - w[1], 2);
+            if (l2 === 0) return getDistanceKm(p, v);
+            let t = ((p[0] - v[0]) * (w[0] - v[0]) + (p[1] - v[1]) * (w[1] - v[1])) / l2;
+            t = Math.max(0, Math.min(1, t));
+            const proj = [v[0] + t * (w[0] - v[0]), v[1] + t * (w[1] - v[1])];
+            return getDistanceKm(p, proj);
+        }
+
+        function updateWaypointAndProximity() {
+            routeLayer.clearLayers();
+            const objTitle = document.getElementById('obj-title');
+            const objSubtitle = document.getElementById('obj-subtitle');
+            const objDistance = document.getElementById('obj-distance');
+            const objBadge = document.getElementById('obj-badge');
+            const objActions = document.getElementById('obj-actions');
+
+            if (!state.activeWaypointId) {
+                objTitle.textContent = 'Select a Quest Marker';
+                objSubtitle.textContent = 'Tap any icon on the radar to set a GPS waypoint.';
+                objDistance.textContent = '-- km';
+                objBadge.textContent = 'FREE ROAM';
+                objBadge.className = 'px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-slate-700 text-slate-200 font-display';
+                objActions.classList.add('hidden');
+                document.getElementById('on-way-banner').classList.add('hidden');
+                return;
+            }
+
+            const quest = state.quests.find(q => q.id === state.activeWaypointId);
+            if (!quest || quest.status !== 'available') {
+                clearWaypoint();
+                return;
+            }
+
+            const distKm = getDistanceKm(state.playerPos, quest.coords);
+            objTitle.textContent = quest.title;
+            objSubtitle.textContent = quest.place;
+            objDistance.textContent = distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(2)} km`;
+            objActions.classList.remove('hidden');
+
+            // Update badge color
+            const typeMeta = getQuestTypeMeta(quest.type);
+            objBadge.textContent = typeMeta.label;
+            objBadge.className = `px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded font-display ${typeMeta.badgeClass}`;
+
+            // Draw neon GTA GPS route line
+            const routeCoords = buildUrbanRoutePoints(state.playerPos, quest.coords);
+
+            // Outer glow polyline
+            L.polyline(routeCoords, {
+                color: '#ff2a85',
+                weight: 9,
+                opacity: 0.35,
+                lineJoin: 'round'
+            }).addTo(routeLayer);
+
+            // Inner animated dashed neon line
+            L.polyline(routeCoords, {
+                color: '#00f0ff',
+                weight: 4,
+                opacity: 0.95,
+                dashArray: '8, 8',
+                lineJoin: 'round',
+                className: 'gps-route-glow'
+            }).addTo(routeLayer);
+
+            // Destination pulse ring
+            L.circleMarker(quest.coords, {
+                radius: 22,
+                color: '#ff2a85',
+                weight: 2,
+                fillColor: '#ff2a85',
+                fillOpacity: 0.15
+            }).addTo(routeLayer);
+
+            // Update briefing distance if open
+            if (state.selectedBriefingId === quest.id) {
+                document.getElementById('briefing-dist').textContent = objDistance.textContent;
+            }
+
+            // Check "ON YOUR WAY" detour matches along the active GPS segments
+            checkOnYourWayDetours(quest, routeCoords);
+        }
+
+        function checkOnYourWayDetours(activeQuest, routeCoords) {
+            const banner = document.getElementById('on-way-banner');
+            let matchedSideQuest = null;
+
+            for (const q of state.quests) {
+                if (q.id === activeQuest.id || q.status !== 'available') continue;
+                if (q.id === state.dismissedOnWayId) continue;
+
+                // Check distance from quest pin to either segment of our L-route
+                const d1 = pointToSegmentDistKm(q.coords, routeCoords[0], routeCoords[1]);
+                const d2 = pointToSegmentDistKm(q.coords, routeCoords[1], routeCoords[2]);
+                const minDetour = Math.min(d1, d2);
+
+                if (minDetour <= 0.45) { // Within 450 meters of route!
+                    matchedSideQuest = { quest: q, distMeters: Math.round(minDetour * 1000) };
+                    break;
+                }
+            }
+
+            if (matchedSideQuest) {
+                banner.classList.remove('hidden');
+                document.getElementById('on-way-text').innerHTML =
+                    `<strong class="text-white">${matchedSideQuest.quest.title}</strong> is just <span class="text-vice-cyan font-mono">${matchedSideQuest.distMeters}m</span> off your current route!`;
+                document.getElementById('on-way-inspect-btn').onclick = () => {
+                    openBriefing(matchedSideQuest.quest.id);
+                };
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+
+        function dismissOnWay() {
+            const banner = document.getElementById('on-way-banner');
+            banner.classList.add('hidden');
+            // Temporarily remember dismissal for current session
+            state.dismissedOnWayId = 'dismissed';
+            setTimeout(() => { state.dismissedOnWayId = null; }, 15000);
+        }
+
+        function checkProximityArrival() {
+            if (!state.activeWaypointId) return;
+            const quest = state.quests.find(q => q.id === state.activeWaypointId);
+            if (!quest) return;
+
+            const distMeters = getDistanceKm(state.playerPos, quest.coords) * 1000;
+            if (distMeters <= 180) {
+                showToast(`Arrived at ${quest.place}! Ready to complete quest.`);
+                openBriefing(quest.id);
+            }
+        }
+
+        // =========================================================================
+        // 4. QUEST SELECTION, BRIEFING DRAWER & MISSION COMPLETION
+        // =========================================================================
+        function selectQuest(questId) {
+            state.activeWaypointId = questId;
+            state.dismissedOnWayId = null;
+            updateWaypointAndProximity();
+            openBriefing(questId);
+        }
+
+        function clearWaypoint() {
+            state.activeWaypointId = null;
+            routeLayer.clearLayers();
+            updateWaypointAndProximity();
+        }
+
+        function getQuestTypeMeta(type) {
+            switch (type) {
+                case 'main_story':
+                    return { label: 'MAIN STORY', badgeClass: 'bg-vice-pink text-white', iconBg: 'bg-vice-pink text-white' };
+                case 'timed_event':
+                    return { label: 'TIMED EVENT', badgeClass: 'bg-vice-amber text-slate-950', iconBg: 'bg-vice-amber text-slate-950' };
+                case 'safehouse':
+                    return { label: 'SAFE HOUSE', badgeClass: 'bg-vice-green text-slate-950', iconBg: 'bg-vice-green text-slate-950' };
+                default:
+                    return { label: 'SIDE QUEST', badgeClass: 'bg-vice-cyan text-slate-950', iconBg: 'bg-vice-cyan text-slate-950' };
+            }
+        }
+
+        function openBriefing(questId) {
+            const quest = state.quests.find(q => q.id === questId);
+            if (!quest) return;
+
+            state.selectedBriefingId = questId;
+            const drawer = document.getElementById('briefing-drawer');
+            const meta = getQuestTypeMeta(quest.type);
+
+            const iconEl = document.getElementById('briefing-icon');
+            iconEl.className = `w-11 h-11 rounded-full flex items-center justify-center font-display font-bold text-lg shrink-0 border-2 border-white ${meta.iconBg}`;
+            iconEl.innerHTML = quest.type === 'timed_event' ? '<i class="fa-solid fa-bolt"></i>' :
+                               quest.type === 'safehouse' ? '<i class="fa-solid fa-house"></i>' : (quest.letter || '?');
+
+            const typeEl = document.getElementById('briefing-type');
+            typeEl.textContent = quest.step ? `${meta.label} // CH. ${quest.step}` : meta.label;
+
+            document.getElementById('briefing-reward').textContent = `+$${quest.rewardCash} // +${quest.rewardXp} XP`;
+            document.getElementById('briefing-title').textContent = quest.title;
+            document.getElementById('briefing-location').textContent = quest.place;
+
+            const distKm = getDistanceKm(state.playerPos, quest.coords);
+            document.getElementById('briefing-dist').textContent = distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(2)} km`;
+            document.getElementById('briefing-notes').textContent = quest.notes || 'Complete objective checklist to earn respect.';
+
+            renderBriefingChecklist(quest);
+            drawer.classList.remove('hidden');
+        }
+
+        function renderBriefingChecklist(quest) {
+            const container = document.getElementById('briefing-checklist');
+            if (!quest.checklist || quest.checklist.length === 0) {
+                container.innerHTML = `<div class="text-xs text-slate-500 italic">No sub-items attached.</div>`;
+                return;
+            }
+
+            container.innerHTML = quest.checklist.map((item, idx) => `
+                <label class="flex items-center gap-2.5 p-2 rounded-lg bg-white/5 hover:bg-white/10 cursor-pointer transition">
+                    <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleChecklistItem('${quest.id}', ${idx})" class="accent-vice-pink w-3.5 h-3.5 rounded">
+                    <span class="text-xs ${item.done ? 'line-through text-slate-500' : 'text-slate-200'}">${item.text}</span>
+                </label>
+            `).join('');
+        }
+
+        function toggleChecklistItem(questId, idx) {
+            const quest = state.quests.find(q => q.id === questId);
+            if (!quest) return;
+            quest.checklist[idx].done = !quest.checklist[idx].done;
+            renderBriefingChecklist(quest);
+        }
+
+        function closeBriefing() {
+            document.getElementById('briefing-drawer').classList.add('hidden');
+            state.selectedBriefingId = null;
+        }
+
+        function openSelectedBriefing() {
+            if (state.activeWaypointId) openBriefing(state.activeWaypointId);
+        }
+
+        function setWaypointToBriefingQuest() {
+            if (state.selectedBriefingId) {
+                state.activeWaypointId = state.selectedBriefingId;
+                updateWaypointAndProximity();
+                showToast('GPS Waypoint locked.');
+            }
+        }
+
+        function completeActiveQuest() {
+            if (state.activeWaypointId) completeQuestById(state.activeWaypointId);
+        }
+
+        function completeBriefingQuest() {
+            if (state.selectedBriefingId) completeQuestById(state.selectedBriefingId);
+        }
+
+        function completeQuestById(questId) {
+            const quest = state.quests.find(q => q.id === questId);
+            if (!quest) return;
+
+            // Safe houses stay on map as recurring routines, others mark completed
+            if (quest.type !== 'safehouse') {
+                quest.status = 'completed';
+            } else {
+                // Reset checklist for next daily workout/routine
+                quest.checklist.forEach(c => c.done = false);
+            }
+
+            // Award Cash & XP
+            state.cash += quest.rewardCash;
+            addPlayerXp(quest.rewardXp);
+            updateHudStats();
+
+            // Check if this unlocks the next Main Story chapter!
+            let unlockedNextQuest = null;
+            if (quest.unlocksId) {
+                unlockedNextQuest = state.quests.find(q => q.id === quest.unlocksId);
+                if (unlockedNextQuest) {
+                    unlockedNextQuest.status = 'available';
+                }
+            }
+
+            // Close briefing & clear old waypoint
+            closeBriefing();
+            if (state.activeWaypointId === questId) {
+                clearWaypoint();
+            }
+
+            renderMarkers();
+            triggerMissionPassedBanner(quest, unlockedNextQuest);
+
+            // Automatically set waypoint to the newly unlocked story chapter!
+            if (unlockedNextQuest) {
+                setTimeout(() => {
+                    state.activeWaypointId = unlockedNextQuest.id;
+                    updateWaypointAndProximity();
+                    map.panTo(unlockedNextQuest.coords, { animate: true });
+                }, 1600);
+            }
+        }
+
+        function triggerMissionPassedBanner(quest, unlockedNext) {
+            const overlay = document.getElementById('mission-passed-overlay');
+            document.getElementById('mp-quest-name').textContent = quest.title;
+            document.getElementById('mp-cash').textContent = `+$${quest.rewardCash}`;
+            document.getElementById('mp-xp').textContent = `+${quest.rewardXp} RESPECT`;
+
+            const unlockEl = document.getElementById('mp-unlock-msg');
+            if (unlockedNext) {
+                unlockEl.innerHTML = `<i class="fa-solid fa-lock-open mr-1"></i> NEW CHAPTER UNLOCKED: ${unlockedNext.title.toUpperCase()}`;
+                unlockEl.classList.remove('hidden');
+            } else {
+                unlockEl.classList.add('hidden');
+            }
+
+            overlay.classList.remove('hidden');
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+            }, 3400);
+        }
+
+        // =========================================================================
+        // 5. BURNER PHONE (REMOTE / NON-LOCATION TASKS)
+        // =========================================================================
+        function toggleBurnerPhone() {
+            const drawer = document.getElementById('burner-phone-drawer');
+            drawer.classList.toggle('hidden');
+            renderPhoneTasks();
+        }
+
+        function renderPhoneTasks() {
+            const list = document.getElementById('phone-task-list');
+            const activeCount = state.phoneTasks.filter(t => !t.done).length;
+            document.getElementById('phone-badge').textContent = activeCount;
+
+            if (state.phoneTasks.length === 0) {
+                list.innerHTML = `<div class="text-xs text-slate-500 text-center py-4">No remote tasks on burner phone.</div>`;
+                return;
+            }
+
+            list.innerHTML = state.phoneTasks.map(task => `
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10">
+                    <label class="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                        <input type="checkbox" ${task.done ? 'checked' : ''} onchange="togglePhoneTask('${task.id}')" class="accent-vice-cyan w-3.5 h-3.5">
+                        <span class="text-xs truncate ${task.done ? 'line-through text-slate-500' : 'text-slate-100'}">${task.text}</span>
+                    </label>
+                    <span class="text-[10px] font-mono text-vice-green shrink-0">+$${task.reward}</span>
+                </div>
+            `).join('');
+        }
+
+        function togglePhoneTask(id) {
+            const task = state.phoneTasks.find(t => t.id === id);
+            if (!task) return;
+            task.done = !task.done;
+            if (task.done) {
+                state.cash += task.reward;
+                addPlayerXp(60);
+                updateHudStats();
+                showToast(`Remote task done! +$${task.reward}`);
+            }
+            renderPhoneTasks();
+        }
+
+        function addQuickPhoneTask(e) {
+            e.preventDefault();
+            const input = document.getElementById('quick-phone-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            state.phoneTasks.unshift({
+                id: 'pt_' + Date.now(),
+                text,
+                done: false,
+                reward: 100
+            });
+            input.value = '';
+            renderPhoneTasks();
+            showToast('Added to Burner Phone.');
+        }
+
+        // =========================================================================
+        // 6. CREATE NEW QUEST MODAL & MAP LOCATION PICKER
+        // =========================================================================
+        function openNewQuestModal() {
+            state.pickedCoords = null;
+            document.getElementById('nq-coords-display').textContent =
+                'Pin set near current map center (click "Pick on Map" to choose exact spot).';
+            document.getElementById('new-quest-modal').classList.remove('hidden');
+        }
+
+        function closeNewQuestModal() {
+            document.getElementById('new-quest-modal').classList.add('hidden');
+        }
+
+        function toggleCampaignSelect() {
+            const type = document.getElementById('nq-type').value;
+            const campWrap = document.getElementById('nq-campaign-wrap');
+            const locSection = document.getElementById('nq-location-section');
+
+            if (type === 'main_story') {
+                campWrap.classList.remove('hidden');
+            } else {
+                campWrap.classList.add('hidden');
+            }
+
+            if (type === 'phone') {
+                locSection.classList.add('hidden');
+            } else {
+                locSection.classList.remove('hidden');
+            }
+        }
+
+        function startPickLocationOnMap() {
+            state.pickingLocationMode = true;
+            document.body.classList.add('picking-mode');
+            document.getElementById('new-quest-modal').classList.add('hidden');
+            document.getElementById('pick-location-banner').classList.remove('hidden');
+        }
+
+        function cancelPickLocation(reopenModal = true) {
+            state.pickingLocationMode = false;
+            document.body.classList.remove('picking-mode');
+            document.getElementById('pick-location-banner').classList.add('hidden');
+            if (reopenModal) {
+                document.getElementById('new-quest-modal').classList.remove('hidden');
+            }
+        }
+
+        function handleCreateQuest(e) {
+            e.preventDefault();
+            const title = document.getElementById('nq-title').value.trim();
+            const type = document.getElementById('nq-type').value;
+            const rewardCash = parseInt(document.getElementById('nq-reward').value, 10);
+            const place = document.getElementById('nq-place').value.trim() || 'Custom Radar Pin';
+            const notesRaw = document.getElementById('nq-notes').value.trim();
+
+            if (!title) return;
+
+            // If user chose Burner Phone task
+            if (type === 'phone') {
+                state.phoneTasks.unshift({
+                    id: 'pt_' + Date.now(),
+                    text: title,
+                    done: false,
+                    reward: rewardCash
+                });
+                renderPhoneTasks();
+                closeNewQuestModal();
+                document.getElementById('new-quest-form').reset();
+                showToast('Added task to Burner Phone!');
+                return;
+            }
+
+            // Determine map coordinates (picked point or slight offset from center)
+            const center = map.getCenter();
+            const coords = state.pickedCoords || [
+                center.lat + (Math.random() - 0.5) * 0.006,
+                center.lng + (Math.random() - 0.5) * 0.006
+            ];
+
+            // Parse comma-separated notes into checklist items
+            const checklist = notesRaw
+                ? notesRaw.split(',').map(s => ({ text: s.trim(), done: false })).filter(i => i.text)
+                : [];
+
+            // Determine letter badge
+            let letter = '?';
+            let status = 'available';
+            let step = null;
+
+            if (type === 'main_story') {
+                const campChoice = document.getElementById('nq-campaign').value;
+                letter = title.charAt(0).toUpperCase();
+                step = 1;
+
+                // If chaining onto an existing story arc, link it after the last quest in that arc
+                if (campChoice !== 'new') {
+                    const existingArc = state.quests.filter(q => q.campaignId === campChoice);
+                    if (existingArc.length > 0) {
+                        const lastQuest = existingArc[existingArc.length - 1];
+                        letter = lastQuest.letter;
+                        step = (lastQuest.step || 1) + 1;
+                        if (lastQuest.status !== 'completed') {
+                            status = 'locked';
+                            lastQuest.unlocksId = 'q_' + Date.now();
+                        }
+                    }
+                }
+            } else if (type === 'timed_event') {
+                letter = '!';
+            } else if (type === 'safehouse') {
+                letter = 'H';
+            }
+
+            const newQuest = {
+                id: status === 'locked' && type === 'main_story'
+                    ? (state.quests.find(q => q.unlocksId && q.unlocksId.startsWith('q_'))?.unlocksId || 'q_' + Date.now())
+                    : 'q_' + Date.now(),
+                title,
+                type,
+                letter,
+                step,
+                place,
+                coords,
+                rewardCash,
+                rewardXp: Math.round(rewardCash * 0.65),
+                status,
+                notes: notesRaw || 'Custom user quest.',
+                checklist
+            };
+
+            state.quests.push(newQuest);
+            renderMarkers();
+            closeNewQuestModal();
+            document.getElementById('new-quest-form').reset();
+
+            if (status === 'available') {
+                selectQuest(newQuest.id);
+                map.panTo(coords, { animate: true });
+                showToast('New Quest Pin dropped on radar!');
+            } else {
+                showToast(`Chained as Chapter ${step}! Complete previous story step to unlock.`);
+            }
+        }
+
+        // =========================================================================
+        // 7. HUD HELPERS, FILTERS & CLOCK
+        // =========================================================================
+        function setFilter(filter) {
+            state.activeFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.dataset.filter === filter) {
+                    btn.classList.add('bg-white/15', 'text-white', 'font-bold');
+                    btn.classList.remove('text-slate-300');
+                } else {
+                    btn.classList.remove('bg-white/15', 'text-white', 'font-bold');
+                    btn.classList.add('text-slate-300');
+                }
+            });
+            renderMarkers();
+        }
+
+        function toggleMovePlayerMode(forceVal) {
+            state.movePlayerMode = typeof forceVal === 'boolean' ? forceVal : !state.movePlayerMode;
+            const btn = document.getElementById('move-mode-btn');
+            if (state.movePlayerMode) {
+                btn.classList.add('bg-vice-cyan', 'text-slate-950');
+                btn.classList.remove('bg-white/10', 'text-vice-cyan');
+                showToast('Click anywhere on the map to move your player.');
+            } else {
+                btn.classList.remove('bg-vice-cyan', 'text-slate-950');
+                btn.classList.add('bg-white/10', 'text-vice-cyan');
+            }
+        }
+
+        function centerOnPlayer() {
+            map.setView(state.playerPos, 15, { animate: true });
+        }
+
+        function addPlayerXp(amount) {
+            state.xp += amount;
+            while (state.xp >= state.xpToNext) {
+                state.xp -= state.xpToNext;
+                state.level += 1;
+                state.xpToNext = Math.round(state.xpToNext * 1.25);
+            }
+        }
+
+        function updateHudStats() {
+            document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+            document.getElementById('hud-level').textContent = state.level;
+            document.getElementById('hud-xp').textContent = state.xp;
+            const pct = Math.min(100, Math.round((state.xp / state.xpToNext) * 100));
+            document.getElementById('hud-xp-bar').style.width = `${pct}%`;
+        }
+
+        function updateClock() {
+            const now = new Date();
+            const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+            const day = days[now.getDay()];
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('hud-clock').textContent = `${day} ${hh}:${mm}`;
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('hud-toast');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+
+        // =========================================================================
+        // 8. BOOTSTRAP PROTOTYPE
+        // =========================================================================
+        initPlayerMarker();
+        renderMarkers();
+        renderPhoneTasks();
+        updateHudStats();
+        updateClock();
+        setInterval(updateClock, 15000);
+
+        // Pre-select the first Main Story quest so the user immediately sees the GPS route & "On Your Way" detour alert!
+        setTimeout(() => {
+            state.activeWaypointId = 'q_move_1';
+            updateWaypointAndProximity();
+        }, 400);
+    </script>
+</body>
+</html>
