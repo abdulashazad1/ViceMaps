@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ViceMaps</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<script>tailwind.config={theme:{extend:{fontFamily:{display:['"Chakra Petch"','sans-serif']},colors:{vp:'#ff2a85',vc:'#00f0ff',va:'#ffb800',vg:'#00ff88'}}}}</script>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a0b10;color:#f8fafc;font-family:Inter,sans-serif}
+#map{position:fixed;inset:0;z-index:1;background:#0a0b10}
+.leaflet-tile-pane{filter:contrast(1.12) saturate(1.25) hue-rotate(-8deg) brightness(.92)}
+.leaflet-control-zoom,.leaflet-control-attribution{display:none!important}
+.hud{background:rgba(12,14,22,.88);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12);box-shadow:0 8px 32px rgba(0,0,0,.65)}
+.pk{border-color:rgba(255,42,133,.5)}.cy{border-color:rgba(0,240,255,.5)}
+.top{padding-top:env(safe-area-inset-top,0)}.bot{padding-bottom:env(safe-area-inset-bottom,0)}
+.mk{display:flex;align-items:center;justify-content:center;border-radius:50%;font:700 17px 'Chakra Petch';width:36px;height:36px;border:3px solid #fff}
+.m-main_story{background:#ff2a85;box-shadow:0 0 18px #ff2a85}.m-side_quest{background:#00f0ff;color:#071018;box-shadow:0 0 15px #00f0ff}
+.m-timed_event{background:#ffb800;color:#0a0b10;animation:pl 1.8s infinite}.m-safehouse{background:#00ff88;color:#061810;box-shadow:0 0 14px #00ff88}
+.me{width:36px;height:36px;border-radius:50%;background:#fff;color:#0a0b10;border:3px solid #ff2a85;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(255,42,133,.3)}
+@keyframes pl{0%{box-shadow:0 0 0 0 rgba(255,184,0,.8)}70%{box-shadow:0 0 0 14px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.gps{animation:fl 1.2s linear infinite;filter:drop-shadow(0 0 6px #ff2a85)}@keyframes fl{to{stroke-dashoffset:-24}}
+@keyframes pop{0%{transform:scale(.75);opacity:0}60%{transform:scale(1.04);opacity:1}100%{transform:scale(1)}}.pop{animation:pop .45s forwards}
+.picking #map{cursor:crosshair}
+</style></head>
+<body>
+<div id="map"></div>
+
+<div class="fixed left-3 right-3 top-0 z-[1000] top"><div class="mt-3 flex gap-2 items-start">
+ <div class="flex-1 min-w-0">
+  <div class="hud pk rounded-xl p-3">
+   <div class="flex items-center gap-2 mb-1"><span id="ob" class="px-2 py-0.5 text-[10px] font-bold rounded bg-slate-700 font-display">FREE ROAM</span><span id="od" class="text-xs font-mono text-vc font-bold">-- km</span>
+   <button onclick="clearWp()" class="ml-auto text-slate-400 px-1"><i class="fa-solid fa-xmark"></i></button></div>
+   <div id="ot" class="font-display font-bold text-base truncate">Tap a quest marker</div>
+   <div id="os" class="text-xs text-slate-300 truncate">Set a GPS waypoint.</div>
+   <div id="oa" class="hidden mt-2 pt-2 border-t border-white/10 flex gap-2">
+    <button onclick="openBrief(S.wp)" class="flex-1 py-1.5 rounded-lg bg-white/10 text-xs font-semibold"><i class="fa-solid fa-list-check text-vc"></i> Briefing</button>
+    <button onclick="done(S.wp)" class="flex-1 py-1.5 rounded-lg bg-gradient-to-r from-vp to-purple-600 text-xs font-bold"><i class="fa-solid fa-check"></i> Complete</button></div>
+  </div>
+  <div id="ow" class="hidden mt-2 hud cy rounded-xl p-3"><div class="text-[10px] font-bold text-vc font-display">ON YOUR WAY // DETOUR</div>
+   <p id="owt" class="text-xs mt-0.5"></p><div class="mt-2 flex gap-2"><button id="owb" class="text-[11px] font-bold px-2.5 py-1 rounded bg-vc text-slate-950">View</button><button onclick="S.skip=Date.now()+20000;$('ow').classList.add('hidden')" class="text-[11px] text-slate-400 px-2">Ignore</button></div></div>
+ </div>
+ <div class="flex flex-col items-end gap-2">
+  <div class="hud rounded-xl px-3 py-2 text-right"><div id="cash" class="font-display font-bold text-lg text-vg leading-none">$0</div>
+   <div class="text-[10px] font-mono text-vc mt-1">LVL <span id="lv"></span></div>
+   <div class="w-20 h-1.5 bg-slate-800 rounded-full mt-1 overflow-hidden"><div id="xb" class="h-full bg-gradient-to-r from-vc to-vp" style="width:0"></div></div></div>
+  <button onclick="togglePhone()" class="hud rounded-xl px-3 py-2 text-xs font-bold"><i class="fa-solid fa-mobile-screen-button text-vc"></i> <span id="pb" class="px-1.5 bg-vp rounded-full font-mono text-[10px]">0</span></button>
+  <button onclick="openNew()" class="rounded-xl px-3 py-2 bg-gradient-to-r from-vp to-purple-600 text-xs font-bold"><i class="fa-solid fa-plus"></i></button>
+ </div></div></div>
+
+<div class="fixed left-3 right-3 bottom-0 z-[1000] bot"><div class="mb-3 flex flex-col gap-2">
+ <div class="flex gap-2">
+  <button id="gpsb" onclick="toggleGps()" class="hud rounded-xl px-3 py-2 text-xs font-bold text-vc"><i class="fa-solid fa-satellite-dish"></i> <span id="gpst">Use Real GPS</span></button>
+  <button onclick="map.setView(S.pos,16)" class="hud rounded-xl px-3 py-2 text-xs"><i class="fa-solid fa-crosshairs"></i></button>
+  <button id="tpb" onclick="tpMode()" class="hud rounded-xl px-3 py-2 text-xs text-slate-300"><i class="fa-solid fa-person-walking"></i> Teleport</button>
+ </div>
+ <div id="flt" class="hud rounded-xl p-1.5 flex gap-1 overflow-x-auto"></div>
+</div></div>
+
+<div id="br" class="hidden fixed left-3 right-3 bottom-20 z-[1001] hud rounded-2xl p-4 max-h-[60vh] overflow-y-auto">
+ <div class="flex items-start gap-3"><div id="bi" class="w-10 h-10 rounded-full flex items-center justify-center font-display font-bold border-2 border-white shrink-0"></div>
+  <div class="flex-1 min-w-0"><div class="flex gap-2 items-center"><span id="bt" class="text-[10px] font-bold font-display"></span><span id="brw" class="text-xs font-mono text-vg font-bold"></span></div>
+  <h3 id="bn" class="font-display font-bold leading-snug"></h3></div>
+  <button onclick="closeBrief()" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button></div>
+ <div class="mt-3 flex gap-2 text-xs bg-white/5 px-3 py-2 rounded-lg"><i class="fa-solid fa-location-dot text-vp"></i><span id="bl" class="truncate flex-1"></span><span id="bd" class="font-mono text-vc font-bold"></span></div>
+ <p id="bo" class="text-xs text-slate-300 mt-3"></p><div id="bc" class="mt-3 space-y-1.5"></div>
+ <div class="mt-3 flex gap-2"><button onclick="setWp(S.br)" class="flex-1 py-2 rounded-xl bg-white/10 text-xs font-bold"><i class="fa-solid fa-diamond-turn-right text-vc"></i> Waypoint</button>
+ <button onclick="done(S.br)" class="flex-1 py-2 rounded-xl bg-gradient-to-r from-vp to-purple-600 text-xs font-bold"><i class="fa-solid fa-flag-checkered"></i> Pass Mission</button></div>
+</div>
+
+<div id="ph" class="hidden fixed left-3 right-3 top-24 z-[1002] hud cy rounded-2xl p-4">
+ <div class="flex justify-between"><h3 class="font-display font-bold"><i class="fa-solid fa-mobile-screen-button text-vc"></i> BURNER PHONE</h3><button onclick="togglePhone()" class="text-slate-400"><i class="fa-solid fa-xmark"></i></button></div>
+ <p class="text-[11px] text-slate-400 mt-1">Remote tasks with no map pin.</p>
+ <div id="pl" class="mt-3 space-y-2 max-h-64 overflow-y-auto"></div>
+ <form onsubmit="addPhone(event)" class="mt-3 flex gap-2"><input id="pin" placeholder="Add call or online task..." class="flex-1 bg-slate-900 border border-white/15 rounded-lg px-3 py-1.5 text-xs"><button class="px-3 rounded-lg bg-vc text-slate-950 font-bold">+</button></form>
+</div>
+
+<div id="nm" class="hidden fixed inset-0 z-[2000] bg-black/75 flex items-center justify-center p-4">
+ <form onsubmit="createQ(event)" class="hud pk rounded-2xl w-full max-w-md p-4 space-y-3">
+  <h3 class="font-display font-bold text-lg">NEW QUEST</h3>
+  <input id="nt" required placeholder="Quest title" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-sm">
+  <div class="grid grid-cols-2 gap-2">
+   <select id="ny" class="bg-slate-900 border border-white/15 rounded-xl px-2 py-2 text-xs"><option value="side_quest">Side Quest</option><option value="main_story">Main Story</option><option value="timed_event">Timed Event</option><option value="safehouse">Safe House</option><option value="phone">Burner Phone</option></select>
+   <select id="nr" class="bg-slate-900 border border-white/15 rounded-xl px-2 py-2 text-xs"><option value="150">$150</option><option value="300" selected>$300</option><option value="600">$600</option></select></div>
+  <input id="np" placeholder="Place name" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs">
+  <button type="button" onclick="pick()" class="w-full py-2 rounded-xl border border-vc text-vc text-xs font-bold"><i class="fa-solid fa-map-pin"></i> Pick on map</button>
+  <div id="nc" class="text-[11px] font-mono text-slate-400">Default: current map center</div>
+  <textarea id="nn" rows="2" placeholder="Checklist, comma separated" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs"></textarea>
+  <div class="flex justify-end gap-2"><button type="button" onclick="$('nm').classList.add('hidden')" class="px-4 py-2 text-xs text-slate-300">Cancel</button><button class="px-5 py-2 rounded-xl bg-gradient-to-r from-vp to-purple-600 text-xs font-bold">Drop Pin</button></div>
+ </form></div>
+
+<div id="pb2" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-[2000] hud cy rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap">Tap map to place pin <button onclick="cancelPick()" class="underline text-slate-400 ml-2">Cancel</button></div>
+
+<div id="mp" class="hidden fixed inset-0 z-[3000] pointer-events-none flex items-center justify-center p-4"><div class="pop text-center bg-slate-950/90 border-y-2 border-va px-8 py-6 rounded-2xl">
+ <div class="font-display font-bold italic text-4xl text-transparent bg-clip-text bg-gradient-to-r from-va via-yellow-200 to-vp">MISSION PASSED!</div>
+ <div id="mpn" class="text-sm font-semibold mt-1"></div><div id="mpr" class="mt-2 font-mono text-sm font-bold text-vg"></div>
+ <div id="mpu" class="hidden mt-3 px-3 py-1 rounded-full bg-vp/20 border border-vp text-vp text-xs font-bold"></div></div></div>
+<div id="toast" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 z-[2500] hud rounded-full px-4 py-2 text-xs font-semibold"></div>
+
+<script>
+const $=id=>document.getElementById(id), KEY='vicemaps.v1';
+const META={main_story:['MAIN STORY','bg-vp text-white'],side_quest:['SIDE QUEST','bg-vc text-slate-950'],timed_event:['TIMED EVENT','bg-va text-slate-950'],safehouse:['SAFE HOUSE','bg-vg text-slate-950']};
+const Q=(id,type,letter,title,place,coords,cash,xp,notes,list,extra={})=>({id,type,letter,title,place,coords,cash,xp,notes,status:'available',list:list.map(t=>({t,d:false})),...extra});
+const seed=()=>({pos:[31.512,74.344],cash:1450,xp:420,lv:4,next:600,
+ quests:[
+  Q('m1','main_story','M','Sign New Apartment Lease','MM Alam Road Property Office',[31.5165,74.3515],450,250,'Meet the agent and finalize the rental agreement.',['Bring CNIC copies & cheque book','Verify meter readings','Collect gate RFID tag'],{step:1,unlocks:'m2'}),
+  Q('m2','main_story','M','Pick Up Router & Moving Boxes','Liberty Market Tech Plaza',[31.5105,74.3412],500,300,'Chapter 2: grab packing boxes and the router.',['Collect router kit','Buy 5 cartons & tape'],{step:2,status:'locked'}),
+  Q('s1','main_story','S','Pitch Deck Coffee with Co-Founder','Third Culture Coffee, Gulberg',[31.5225,74.354],400,220,'Finalize the Q1 demo slides.',['Export Figma prototype','Finalize pricing slide'],{step:1,unlocks:'s2'}),
+  Q('s2','main_story','S','Register Company Bank Account','Main Boulevard Corporate Branch',[31.526,74.3465],750,400,'Chapter 2: submit incorporation docs.',['Submit SECP certificate','Activate debit card'],{step:2,status:'locked'}),
+  Q('a1','side_quest','?','Restock Groceries & Espresso','Al-Fatah Supermarket, Hussain Chowk',[31.5142,74.3478],200,120,'Quick errand along Main Boulevard.',['Oat milk & beans','Fruit & sparkling water']),
+  Q('a2','side_quest','?','Drop Off Suit at Dry Cleaners','Mini Market Express Cleaners',[31.5192,74.3495],150,100,'Drop off blazer before Friday.',['Check pockets','Save claim ticket photo']),
+  Q('t1','timed_event','!','Courier Parcel Dispatch (6 PM)','TCS Express Center, Kalma Chowk',[31.5038,74.3325],350,200,'Hand over the signed contract before cutoff.',['Seal envelope','Get tracking SMS']),
+  Q('h1','safehouse','H','Safe House: Gym','Gaddafi Stadium Fitness Wing',[31.513,74.3335],250,180,'Daily strength & cardio routine.',['45 min upper body','15 min incline treadmill','Log protein'])],
+ phone:[{id:'p1',t:'Call internet provider to schedule installation',d:false,r:100},{id:'p2',t:'Pay electricity bill via banking app',d:false,r:120},{id:'p3',t:'RSVP to Saturday rooftop dinner',d:true,r:80}]});
+let S=seed();
+try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.quests)S=j}catch(e){}
+Object.assign(S,{filter:'all',wp:null,br:null,tp:false,picking:false,pc:null,gps:null,skip:0,arrived:null});
+const save=()=>{try{const{filter,wp,br,tp,picking,pc,gps,skip,arrived,...d}=S;localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}};
+
+const map=L.map('map',{center:[31.515,74.348],zoom:15,zoomControl:false});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}).addTo(map);
+const mk=L.layerGroup().addTo(map), rt=L.layerGroup().addTo(map);
+const me=L.marker(S.pos,{icon:L.divIcon({className:'',html:'<div class="me"><i class="fa-solid fa-location-arrow"></i></div>',iconSize:[36,36],iconAnchor:[18,18]}),draggable:true,zIndexOffset:1000}).addTo(map);
+me.on('drag',e=>{if(S.gps)return;const p=e.target.getLatLng();S.pos=[p.lat,p.lng];refresh()});
+me.on('dragend',()=>{save();arrive()});
+map.on('click',e=>{
+ if(S.picking){S.pc=[e.latlng.lat,e.latlng.lng];$('nc').textContent='Pinned: '+S.pc.map(n=>n.toFixed(4)).join(', ');cancelPick(true);return}
+ if(S.tp&&!S.gps){S.pos=[e.latlng.lat,e.latlng.lng];me.setLatLng(S.pos);refresh();arrive();tpMode(false);save()}});
+
+const km=(a,b)=>{const r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 12742*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))};
+const fmt=d=>d<1?Math.round(d*1000)+' m':d.toFixed(2)+' km';
+const seg=(p,v,w)=>{const l=(v[0]-w[0])**2+(v[1]-w[1])**2;if(!l)return km(p,v);let t=((p[0]-v[0])*(w[0]-v[0])+(p[1]-v[1])*(w[1]-v[1]))/l;t=Math.max(0,Math.min(1,t));return km(p,[v[0]+t*(w[0]-v[0]),v[1]+t*(w[1]-v[1])])};
+const find=id=>S.quests.find(q=>q.id===id);
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add('hidden'),2800)};
+const icon=q=>q.type==='timed_event'?'<i class="fa-solid fa-bolt"></i>':q.type==='safehouse'?'<i class="fa-solid fa-house"></i>':q.letter||'?';
+
+function markers(){mk.clearLayers();S.quests.forEach(q=>{
+ if(q.status!=='available'||(S.filter!=='all'&&q.type!==S.filter))return;
+ L.marker(q.coords,{icon:L.divIcon({className:'',html:`<div class="mk m-${q.type}">${icon(q)}</div>`,iconSize:[36,36],iconAnchor:[18,18]})}).on('click',()=>{setWp(q.id);openBrief(q.id)}).addTo(mk)})}
+
+function refresh(){
+ rt.clearLayers();const q=find(S.wp);
+ if(!q||q.status!=='available'){S.wp=null;$('ob').textContent='FREE ROAM';$('ob').className='px-2 py-0.5 text-[10px] font-bold rounded bg-slate-700 font-display';$('ot').textContent='Tap a quest marker';$('os').textContent='Set a GPS waypoint.';$('od').textContent='-- km';$('oa').classList.add('hidden');$('ow').classList.add('hidden');return}
+ const d=km(S.pos,q.coords),m=META[q.type];
+ $('ob').textContent=m[0];$('ob').className='px-2 py-0.5 text-[10px] font-bold rounded font-display '+m[1];
+ $('ot').textContent=q.title;$('os').textContent=q.place;$('od').textContent=fmt(d);$('oa').classList.remove('hidden');
+ if(S.br===q.id)$('bd').textContent=fmt(d);
+ const r=[S.pos,[S.pos[0],q.coords[1]],q.coords];
+ L.polyline(r,{color:'#ff2a85',weight:9,opacity:.35}).addTo(rt);
+ L.polyline(r,{color:'#00f0ff',weight:4,dashArray:'8,8',className:'gps'}).addTo(rt);
+ L.circleMarker(q.coords,{radius:22,color:'#ff2a85',weight:2,fillOpacity:.15}).addTo(rt);
+ let hit=null;
+ if(Date.now()>S.skip)for(const o of S.quests){if(o.id===q.id||o.status!=='available')continue;const dd=Math.min(seg(o.coords,r[0],r[1]),seg(o.coords,r[1],r[2]));if(dd<=.45){hit=[o,Math.round(dd*1000)];break}}
+ $('ow').classList.toggle('hidden',!hit);
+ if(hit){$('owt').innerHTML=`<b>${hit[0].title}</b> is just <span class="text-vc font-mono">${hit[1]}m</span> off your route!`;$('owb').onclick=()=>openBrief(hit[0].id)}}
+
+function arrive(){const q=find(S.wp);if(!q||S.arrived===q.id)return;if(km(S.pos,q.coords)<=.18){S.arrived=q.id;toast('Arrived at '+q.place);openBrief(q.id);navigator.vibrate&&navigator.vibrate(200)}}
+function setWp(id){S.wp=id;S.arrived=null;S.skip=0;refresh();toast('GPS waypoint locked')}
+function clearWp(){S.wp=null;refresh()}
+
+function openBrief(id){const q=find(id);if(!q)return;S.br=id;const m=META[q.type];
+ $('bi').className='w-10 h-10 rounded-full flex items-center justify-center font-display font-bold border-2 border-white shrink-0 '+m[1];$('bi').innerHTML=icon(q);
+ $('bt').textContent=q.step?`${m[0]} // CH. ${q.step}`:m[0];$('brw').textContent=`+$${q.cash} / +${q.xp} XP`;
+ $('bn').textContent=q.title;$('bl').textContent=q.place;$('bd').textContent=fmt(km(S.pos,q.coords));$('bo').textContent=q.notes;
+ $('bc').innerHTML=q.list.map((c,i)=>`<label class="flex items-center gap-2.5 p-2 rounded-lg bg-white/5"><input type="checkbox" ${c.d?'checked':''} onchange="tick('${q.id}',${i})" class="accent-pink-500 w-4 h-4"><span class="text-xs ${c.d?'line-through text-slate-500':''}">${c.t}</span></label>`).join('')||'<div class="text-xs text-slate-500 italic">No sub-items.</div>';
+ $('br').classList.remove('hidden')}
+const closeBrief=()=>{$('br').classList.add('hidden');S.br=null};
+function tick(id,i){const q=find(id);q.list[i].d=!q.list[i].d;openBrief(id);save()}
+
+function done(id){const q=find(id);if(!q)return;
+ if(q.type==='safehouse')q.list.forEach(c=>c.d=false);else q.status='completed';
+ S.cash+=q.cash;S.xp+=q.xp;while(S.xp>=S.next){S.xp-=S.next;S.lv++;S.next=Math.round(S.next*1.25)}
+ let nx=q.unlocks&&find(q.unlocks);if(nx)nx.status='available';
+ closeBrief();if(S.wp===id)S.wp=null;
+ $('mpn').textContent=q.title;$('mpr').textContent=`+$${q.cash}  |  +${q.xp} RESPECT`;
+ $('mpu').innerHTML=nx?'<i class="fa-solid fa-lock-open"></i> UNLOCKED: '+nx.title.toUpperCase():'';$('mpu').classList.toggle('hidden',!nx);
+ $('mp').classList.remove('hidden');setTimeout(()=>$('mp').classList.add('hidden'),3300);
+ navigator.vibrate&&navigator.vibrate([80,60,80]);
+ if(nx)setTimeout(()=>{setWp(nx.id);map.panTo(nx.coords)},1600);
+ hud();markers();refresh();save()}
+
+function hud(){$('cash').textContent='$'+S.cash.toLocaleString();$('lv').textContent=S.lv;$('xb').style.width=Math.min(100,S.xp/S.next*100)+'%';$('pb').textContent=S.phone.filter(t=>!t.d).length}
+function phoneList(){hud();$('pl').innerHTML=S.phone.map(t=>`<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/5"><label class="flex items-center gap-2 flex-1 min-w-0"><input type="checkbox" ${t.d?'checked':''} onchange="tickP('${t.id}')" class="accent-cyan-400 w-4 h-4"><span class="text-xs ${t.d?'line-through text-slate-500':''}">${t.t}</span></label><span class="text-[10px] font-mono text-vg">+$${t.r}</span></div>`).join('')}
+function tickP(id){const t=S.phone.find(x=>x.id===id);t.d=!t.d;if(t.d){S.cash+=t.r;S.xp+=60;toast('Remote task done! +$'+t.r)}phoneList();save()}
+function addPhone(e){e.preventDefault();const v=$('pin').value.trim();if(!v)return;S.phone.unshift({id:'p'+Date.now(),t:v,d:false,r:100});$('pin').value='';phoneList();save()}
+function togglePhone(){$('ph').classList.toggle('hidden');phoneList()}
+
+function openNew(){S.pc=null;$('nc').textContent='Default: current map center';$('nm').classList.remove('hidden')}
+function pick(){S.picking=true;document.body.classList.add('picking');$('nm').classList.add('hidden');$('pb2').classList.remove('hidden')}
+function cancelPick(re){S.picking=false;document.body.classList.remove('picking');$('pb2').classList.add('hidden');$('nm').classList.remove('hidden')}
+function createQ(e){e.preventDefault();const t=$('nt').value.trim(),ty=$('ny').value,c=+$('nr').value;
+ if(ty==='phone'){S.phone.unshift({id:'p'+Date.now(),t,d:false,r:c});phoneList()}
+ else{const ct=map.getCenter(),co=S.pc||[ct.lat+(Math.random()-.5)*.004,ct.lng+(Math.random()-.5)*.004];
+  const q=Q('u'+Date.now(),ty,ty==='main_story'?t[0].toUpperCase():ty==='timed_event'?'!':ty==='safehouse'?'H':'?',t,$('np').value.trim()||'Custom Pin',co,c,Math.round(c*.65),'Custom quest.',$('nn').value.split(',').map(s=>s.trim()).filter(Boolean));
+  S.quests.push(q);markers();setWp(q.id);map.panTo(co);openBrief(q.id)}
+ $('nm').classList.add('hidden');e.target.reset();save();toast('Quest added')}
+
+function toggleGps(){
+ if(S.gps!==null){navigator.geolocation.clearWatch(S.gps);S.gps=null;me.dragging.enable();$('gpst').textContent='Use Real GPS';return}
+ if(!navigator.geolocation){toast('GPS unavailable');return}
+ let first=true;$('gpst').textContent='Locating...';
+ S.gps=navigator.geolocation.watchPosition(p=>{S.pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(S.pos);me.dragging.disable();$('gpst').textContent='GPS Live';
+  if(first){map.setView(S.pos,16);first=false}refresh();arrive();save()},
+  er=>{toast('GPS error: '+er.message);if(S.gps!==null){navigator.geolocation.clearWatch(S.gps);S.gps=null}$('gpst').textContent='Use Real GPS'},{enableHighAccuracy:true,maximumAge:3000,timeout:15000})}
+function tpMode(v){S.tp=typeof v==='boolean'?v:!S.tp;$('tpb').classList.toggle('text-vc',S.tp);if(S.tp)toast('Tap the map to teleport')}
+
+const F=[['all','ALL','#fff'],['main_story','Story','#ff2a85'],['side_quest','Side','#00f0ff'],['timed_event','Timed','#ffb800'],['safehouse','Houses','#00ff88']];
+function filters(){$('flt').innerHTML=F.map(f=>`<button onclick="S.filter='${f[0]}';filters();markers()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 shrink-0 ${S.filter===f[0]?'bg-white/15 text-white':'text-slate-300'}"><span class="w-2.5 h-2.5 rounded-full" style="background:${f[2]}"></span>${f[1]}</button>`).join('')}
+
+me.setLatLng(S.pos);filters();markers();phoneList();hud();map.setView(S.pos,15);
+setTimeout(()=>{if(!S.wp)setWp('m1');else refresh()},300);
+</script></body></html>
