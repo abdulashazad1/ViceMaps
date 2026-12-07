@@ -86,7 +86,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0a0b10;color:#f8fafc;
   <div class="grid grid-cols-2 gap-2">
    <select id="ny" class="bg-slate-900 border border-white/15 rounded-xl px-2 py-2 text-xs"><option value="side_quest">Side Quest</option><option value="main_story">Main Story</option><option value="timed_event">Timed Event</option><option value="safehouse">Safe House</option><option value="phone">Burner Phone</option></select>
    <select id="nr" class="bg-slate-900 border border-white/15 rounded-xl px-2 py-2 text-xs"><option value="150">$150</option><option value="300" selected>$300</option><option value="600">$600</option></select></div>
-  <input id="np" placeholder="Place name" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs">
+  <input id="np" oninput="search(this.value)" autocomplete="off" placeholder="Search a place (e.g. Liberty Market)" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs">
+  <div id="sr" class="hidden max-h-44 overflow-y-auto rounded-xl bg-slate-900 border border-white/15"></div>
   <button type="button" onclick="pick()" class="w-full py-2 rounded-xl border border-vc text-vc text-xs font-bold"><i class="fa-solid fa-map-pin"></i> Pick on map</button>
   <div id="nc" class="text-[11px] font-mono text-slate-400">Default: current map center</div>
   <textarea id="nn" rows="2" placeholder="Checklist, comma separated" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs"></textarea>
@@ -125,12 +126,12 @@ const map=L.map('map',{center:[31.515,74.348],zoom:15,zoomControl:false});
 const PROVIDERS=[
  ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}],
  ['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}],
- ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}]
-];
-let pi=0,errs=0,base;
+ ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}]];
+let pi=0,errs=0,base,lab;
 function useProvider(){
- if(base)map.removeLayer(base);
+ if(base)map.removeLayer(base);if(lab){map.removeLayer(lab);lab=null}
  base=L.tileLayer(PROVIDERS[pi][0],PROVIDERS[pi][1]).addTo(map);
+ if(pi===0)lab=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}).addTo(map);
  base.on('tileerror',()=>{if(++errs>=4&&pi<PROVIDERS.length-1){pi++;errs=0;toast('Switching map provider');useProvider()}});
 }
 useProvider();
@@ -153,19 +154,30 @@ function markers(){mk.clearLayers();S.quests.forEach(q=>{
  if(q.status!=='available'||(S.filter!=='all'&&q.type!==S.filter))return;
  L.marker(q.coords,{icon:L.divIcon({className:'',html:`<div class="mk m-${q.type}">${icon(q)}</div>`,iconSize:[36,36],iconAnchor:[18,18]})}).on('click',()=>{setWp(q.id);openBrief(q.id)}).addTo(mk)})}
 
+let route=null,rLast=null,rId=null,rBusy=false;
+async function needRoute(q){
+ if(rBusy||(rId===q.id&&rLast&&km(rLast,S.pos)<.08))return;
+ rBusy=true;rId=q.id;rLast=S.pos;
+ try{
+  const u=`https://router.project-osrm.org/route/v1/driving/${S.pos[1]},${S.pos[0]};${q.coords[1]},${q.coords[0]}?overview=full&geometries=geojson`;
+  const j=await(await fetch(u)).json();
+  if(j.routes&&j.routes[0]){const x=j.routes[0];route={id:q.id,pts:[S.pos,...x.geometry.coordinates.map(c=>[c[1],c[0]])],km:x.distance/1000}}
+ }catch(e){}
+ rBusy=false;refresh();
+}
 function refresh(){
  rt.clearLayers();const q=find(S.wp);
  if(!q||q.status!=='available'){S.wp=null;$('ob').textContent='FREE ROAM';$('ob').className='px-2 py-0.5 text-[10px] font-bold rounded bg-slate-700 font-display';$('ot').textContent='Tap a quest marker';$('os').textContent='Set a GPS waypoint.';$('od').textContent='-- km';$('oa').classList.add('hidden');$('ow').classList.add('hidden');return}
- const d=km(S.pos,q.coords),m=META[q.type];
+ const ok=route&&route.id===q.id,d=ok?route.km:km(S.pos,q.coords),m=META[q.type];needRoute(q);
  $('ob').textContent=m[0];$('ob').className='px-2 py-0.5 text-[10px] font-bold rounded font-display '+m[1];
  $('ot').textContent=q.title;$('os').textContent=q.place;$('od').textContent=fmt(d);$('oa').classList.remove('hidden');
  if(S.br===q.id)$('bd').textContent=fmt(d);
- const r=[S.pos,[S.pos[0],q.coords[1]],q.coords];
+ const r=ok?route.pts:[S.pos,[S.pos[0],q.coords[1]],q.coords];
  L.polyline(r,{color:'#ff2a85',weight:9,opacity:.35}).addTo(rt);
  L.polyline(r,{color:'#00f0ff',weight:4,dashArray:'8,8',className:'gps'}).addTo(rt);
  L.circleMarker(q.coords,{radius:22,color:'#ff2a85',weight:2,fillOpacity:.15}).addTo(rt);
  let hit=null;
- if(Date.now()>S.skip)for(const o of S.quests){if(o.id===q.id||o.status!=='available')continue;const dd=Math.min(seg(o.coords,r[0],r[1]),seg(o.coords,r[1],r[2]));if(dd<=.45){hit=[o,Math.round(dd*1000)];break}}
+ if(Date.now()>S.skip)for(const o of S.quests){if(o.id===q.id||o.status!=='available')continue;let dd=1e9;for(let i=0;i<r.length-1;i++)dd=Math.min(dd,seg(o.coords,r[i],r[i+1]));if(dd<=.45){hit=[o,Math.round(dd*1000)];break}}
  $('ow').classList.toggle('hidden',!hit);
  if(hit){$('owt').innerHTML=`<b>${hit[0].title}</b> is just <span class="text-vc font-mono">${hit[1]}m</span> off your route!`;$('owb').onclick=()=>openBrief(hit[0].id)}}
 
@@ -201,6 +213,22 @@ function addPhone(e){e.preventDefault();const v=$('pin').value.trim();if(!v)retu
 function togglePhone(){$('ph').classList.toggle('hidden');phoneList()}
 
 function openNew(){S.pc=null;$('nc').textContent='Default: current map center';$('nm').classList.remove('hidden')}
+let sT,R=[];
+function search(v){
+ clearTimeout(sT);const sr=$('sr');
+ if(v.trim().length<3){sr.classList.add('hidden');return}
+ sT=setTimeout(async()=>{
+  try{
+   const c=map.getCenter();
+   const j=await(await fetch(`https://photon.komoot.io/api/?limit=6&lat=${c.lat}&lon=${c.lng}&q=${encodeURIComponent(v)}`)).json();
+   R=j.features||[];
+   sr.innerHTML=R.map((f,i)=>{const p=f.properties,sub=[p.street,p.district,p.city].filter(Boolean).join(', ');
+    return `<button type="button" onclick="choose(${i})" class="w-full text-left px-3 py-2 border-b border-white/5"><div class="text-xs font-semibold">${p.name||sub}</div><div class="text-[10px] text-slate-400">${sub}</div></button>`}).join('')||'<div class="p-3 text-xs text-slate-400">No matches</div>';
+  }catch(e){sr.innerHTML='<div class="p-3 text-xs text-slate-400">Search failed. Use Pick on map.</div>'}
+  sr.classList.remove('hidden')},400)}
+function choose(i){const f=R[i],p=f.properties,c=f.geometry.coordinates;
+ S.pc=[c[1],c[0]];$('np').value=p.name||[p.street,p.city].filter(Boolean).join(', ');
+ $('nc').textContent='Pinned: '+S.pc.map(n=>n.toFixed(4)).join(', ');$('sr').classList.add('hidden');map.panTo(S.pc)}
 function pick(){S.picking=true;document.body.classList.add('picking');$('nm').classList.add('hidden');$('pb2').classList.remove('hidden')}
 function cancelPick(re){S.picking=false;document.body.classList.remove('picking');$('pb2').classList.add('hidden');$('nm').classList.remove('hidden')}
 function createQ(e){e.preventDefault();const t=$('nt').value.trim(),ty=$('ny').value,c=+$('nr').value;
