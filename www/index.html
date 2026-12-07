@@ -122,7 +122,18 @@ Object.assign(S,{filter:'all',wp:null,br:null,tp:false,picking:false,pc:null,gps
 const save=()=>{try{const{filter,wp,br,tp,picking,pc,gps,skip,arrived,...d}=S;localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}};
 
 const map=L.map('map',{center:[31.515,74.348],zoom:15,zoomControl:false});
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}).addTo(map);
+const PROVIDERS=[
+ ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}],
+ ['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}],
+ ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}]
+];
+let pi=0,errs=0,base;
+function useProvider(){
+ if(base)map.removeLayer(base);
+ base=L.tileLayer(PROVIDERS[pi][0],PROVIDERS[pi][1]).addTo(map);
+ base.on('tileerror',()=>{if(++errs>=4&&pi<PROVIDERS.length-1){pi++;errs=0;toast('Switching map provider');useProvider()}});
+}
+useProvider();
 const mk=L.layerGroup().addTo(map), rt=L.layerGroup().addTo(map);
 const me=L.marker(S.pos,{icon:L.divIcon({className:'',html:'<div class="me"><i class="fa-solid fa-location-arrow"></i></div>',iconSize:[36,36],iconAnchor:[18,18]}),draggable:true,zIndexOffset:1000}).addTo(map);
 me.on('drag',e=>{if(S.gps)return;const p=e.target.getLatLng();S.pos=[p.lat,p.lng];refresh()});
